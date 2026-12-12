@@ -10,9 +10,51 @@ use shiyin_rs::{
 use std::{
     collections::BTreeSet,
     path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
+
+/// Read-only real-library cold/warm comparison; cache is isolated from live settings.
+pub async fn benchmark_scan(api: Arc<Api>, source: PathBuf, report: PathBuf) -> Result<()> {
+    let state = storage::load(&source).await?;
+    let fixture = tempfile::tempdir()?;
+    let cache = fixture.path().join("metadata-cache.json");
+    let mut passes = vec![];
+    for label in ["cold", "warm"] {
+        let progress = Arc::new(library::Progress::default());
+        let start = std::time::Instant::now();
+        let mut job = tokio::spawn(library::scan_cached(
+            state.roots.clone(),
+            api.clone(),
+            Arc::new(AtomicBool::new(false)),
+            progress.clone(),
+            Some(cache.clone()),
+        ));
+        let mut first_rows_ms = None;
+        let result = loop {
+            tokio::select! {
+                result = &mut job => break result??,
+                _ = tokio::time::sleep(Duration::from_millis(5)) => {
+                    if !progress.take_updates().is_empty() && first_rows_ms.is_none() {
+                        first_rows_ms = Some(start.elapsed().as_millis());
+                    }
+                }
+            }
+        };
+        if first_rows_ms.is_none() && !progress.take_updates().is_empty() {
+            first_rows_ms = Some(start.elapsed().as_millis());
+        }
+        passes.push(serde_json::json!({"pass":label,"elapsed_ms":start.elapsed().as_millis(),
+            "first_rows_ms":first_rows_ms,"tracks":result.tracks.len(),"errors":result.errors,
+            "parsed":progress.parsed.load(Ordering::Relaxed),"reused":progress.reused.load(Ordering::Relaxed)}));
+    }
+    tokio::fs::copy(&cache, report.with_extension("cache.json")).await?;
+    tokio::fs::write(report, serde_json::to_vec_pretty(&passes)?).await?;
+    Ok(())
+}
 
 pub fn wave(path: &std::path::Path, seconds: u32) -> Result<()> {
     let size: u32 = 16000 * seconds;

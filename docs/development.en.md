@@ -50,3 +50,7 @@ For historical development only, run `scripts/setup.ps1` from `backup/python/`, 
 
 
 The MSVC C runtime is linked statically through `.cargo/config.toml`; VLC and plugins remain dynamically loaded from the adjacent vlc/ directory. `scripts/build_sources.ps1` uses PowerShell 7, curl and Cargo to collect a separate source attachment, with at most four concurrent downloads and per-file hash verification. Missing or mismatched sources block publication.
+
+Metadata lives in a separate `metadata-cache.json` in the data directory. Entries use path, size and Windows modification time; increment the cache version when metadata repair rules change. Corrupt caches rebuild automatically. Cancellation checkpoints completed batches; inaccessible directories preserve old records, and complete error-free scans prune deleted files. Removing this cache does not change playlists or favorites.
+
+`--benchmark-scan library.json report.json` measures cold scanning, first cached rows and warm scanning with an isolated cache, reporting parsed/reused counts without modifying library settings. The adjacent `report.cache.json` contains the measured cache.

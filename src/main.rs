@@ -91,6 +91,13 @@ fn run() -> Result<()> {
             PathBuf::from(arguments.get(2).context("Missing import report")?),
         ));
     }
+    if arguments.first().is_some_and(|a| a == "--benchmark-scan") {
+        return runtime.block_on(diagnostics::benchmark_scan(
+            api,
+            PathBuf::from(arguments.get(1).context("Missing source settings")?),
+            PathBuf::from(arguments.get(2).context("Missing benchmark report")?),
+        ));
+    }
     if arguments.first().is_some_and(|a| a == "--soak-test") {
         let report = PathBuf::from(arguments.get(1).context("Missing soak report path")?);
         let seconds = arguments
@@ -213,6 +220,7 @@ fn run() -> Result<()> {
         ..Default::default()
     };
     let inputs = ui::Inputs {
+        cache_path: data.join("metadata-cache.json"),
         scan_progress: scan_progress.clone(),
         lifecycle: lifecycle.as_ref().map(|(restart, _)| *restart),
         state,
@@ -267,7 +275,7 @@ fn run() -> Result<()> {
             && saved == diagnostics::lifecycle_state(&root.join("music"))
             && scan_progress.finished.load(Ordering::Acquire)
             && (if restart {
-                parsed == 1024 && !scan_cancelled
+                parsed + scan_progress.reused.load(Ordering::Relaxed) == 1024 && !scan_cancelled
             } else {
                 (16..1024).contains(&parsed) && scan_cancelled
             })
@@ -275,7 +283,7 @@ fn run() -> Result<()> {
         std::fs::write(
             ui_report.unwrap(),
             serde_json::to_vec_pretty(&serde_json::json!({
-                "passed":passed,"restart":restart,"parsed":parsed,"scan_cancelled":scan_cancelled,
+                "passed":passed,"restart":restart,"parsed":parsed,"reused":scan_progress.reused.load(Ordering::Relaxed),"scan_cancelled":scan_cancelled,
                 "shutdown_ms":shutdown_started.elapsed().as_millis(),"saved_state_matches":saved == diagnostics::lifecycle_state(&root.join("music"))
             }))?,
         )?;
@@ -305,6 +313,7 @@ fn main() {
             matches!(
                 arg.as_str(),
                 "--self-test"
+                    | "--benchmark-scan"
                     | "--ui-self-test"
                     | "--verify-library"
                     | "--soak-test"

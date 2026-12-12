@@ -24,6 +24,7 @@ use tray_icon::{
 };
 
 pub struct Desktop {
+    cache_path: std::path::PathBuf,
     scan_progress: Arc<library::Progress>,
     lifecycle: Option<bool>,
     window: isize,
@@ -72,6 +73,7 @@ pub struct Desktop {
 }
 
 pub struct Inputs {
+    pub cache_path: std::path::PathBuf,
     pub scan_progress: Arc<library::Progress>,
     pub lifecycle: Option<bool>,
     pub probe: Option<Arc<AtomicBool>>,
@@ -141,6 +143,7 @@ impl Desktop {
             egui::Stroke::new(1.0, egui::Color32::from_gray(190));
         cc.egui_ctx.set_style_of(egui::Theme::Light, style);
         let mut this = Self {
+            cache_path: inputs.cache_path,
             scan_progress: inputs.scan_progress,
             lifecycle: inputs.lifecycle,
             window: match cc.window_handle().expect("native window").as_raw() {
@@ -249,6 +252,11 @@ impl Desktop {
         if self.scanning {
             return;
         }
+        self.tracks
+            .retain(|t| library::cache::belongs(&t.path, &self.state.roots));
+        self.filter();
+        self.scan_progress.take_updates();
+        self.scan_progress.reused.store(0, Ordering::Relaxed);
         self.cancel.store(false, Ordering::Relaxed);
         self.scanning = true;
         self.scan_progress.parsed.store(0, Ordering::Relaxed);
@@ -261,11 +269,13 @@ impl Desktop {
             self.cancel.clone(),
             self.sender.clone(),
         );
+        let cache_path = self.cache_path.clone();
         let job = self.runtime.spawn(async move {
-            let event = match library::scan_with_progress(roots, api, cancel, progress).await {
-                Ok(result) => Event::Scanned(result),
-                Err(e) => Event::ScanError(format!("{e:#}")),
-            };
+            let event =
+                match library::scan_cached(roots, api, cancel, progress, Some(cache_path)).await {
+                    Ok(result) => Event::Scanned(result),
+                    Err(e) => Event::ScanError(format!("{e:#}")),
+                };
             let _ = sender.send(event).await;
         });
         let mut jobs = self.jobs.lock().unwrap();
@@ -316,6 +326,24 @@ impl Desktop {
         });
     }
     fn process(&mut self, ctx: &egui::Context) {
+        let updates = self.scan_progress.take_updates();
+        if !updates.is_empty() {
+            let mut indexes: std::collections::BTreeMap<String, usize> = self
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (t.path.clone(), i))
+                .collect();
+            for track in updates {
+                if let Some(index) = indexes.get(&track.path) {
+                    self.tracks[*index] = track;
+                } else {
+                    indexes.insert(track.path.clone(), self.tracks.len());
+                    self.tracks.push(track);
+                }
+            }
+            self.filter();
+        }
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Restore => self.restore(ctx),
@@ -324,7 +352,7 @@ impl Desktop {
                     self.scanning = false;
                     if scan.cancelled {
                         self.status =
-                            "Scan cancelled; old library retained / 扫描已取消，保留原列表".into();
+                            "Scan cancelled; loaded songs retained / 扫描已取消，已加载歌曲仍可使用".into();
                     } else {
                         self.tracks = scan.tracks;
                         self.filter();
@@ -767,7 +795,9 @@ impl eframe::App for Desktop {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(format!(
-                            "{} {}",
+                            "{} {} · {} {}",
+                            l.text("已复用", "Reused"),
+                            self.scan_progress.reused.load(Ordering::Relaxed),
                             l.text("已解析", "Parsed"),
                             self.scan_progress.parsed.load(Ordering::Relaxed)
                         ));

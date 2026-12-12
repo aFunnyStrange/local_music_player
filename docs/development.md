@@ -50,3 +50,7 @@ GitHub Actions 沿用 Windows build 工作流，标签版本必须匹配 Cargo.t
 
 
 发行包的 MSVC C 运行库通过 `.cargo/config.toml` 静态链接；原生插件和 VLC 动态库仍保留在相邻 vlc/ 目录。`scripts/build_sources.ps1` 使用 PowerShell 7、curl 和 Cargo 收集独立源码附件，最多 4 个并发下载，逐文件校验哈希，任何缺失或校验失败都会阻止发布。
+
+元数据缓存保存在数据目录的 `metadata-cache.json`，与用户曲库配置分离。以文件路径、大小和 Windows 修改时间校验；修复算法变化时递增缓存版本。缓存损坏时重建，取消扫描时保存已完成批次；目录无法访问时保留旧记录，完整无错误扫描后清除已删除文件。删除缓存只会导致下次重新解析，不影响歌单与收藏。
+
+`--benchmark-scan library.json report.json` 在隔离缓存中测量实际曲库的冷扫描、缓存恢复首批时间和热扫描，输出实际解析/复用数量，不修改原曲库设置。旁边的 `report.cache.json` 保存测量产生的缓存。

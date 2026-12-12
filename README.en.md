@@ -24,7 +24,7 @@ The default is `%LOCALAPPDATA%\Shiyin\library.json`, reusing the installed Pytho
 
 Source-version settings are archived with Python. Preview settings in `%LOCALAPPDATA%\ShiyinRust` are not merged automatically. Use Manage folders → Import library settings to select an old JSON file. Import replaces current settings, preserving the source and backing up the destination. Cross-device path mapping is not implemented.
 
-Atomic saves, an exclusive instance lock and bounded logs protect state. Restart restores folders, playlists, favorites, names and preferences, rescans files, and does not automatically resume playback or position.
+Atomic saves, an exclusive instance lock and bounded logs protect state. Restart restores folders, playlists, favorites, names and preferences, immediately shows cached songs, then verifies folders in the background and reparses only new or modified files. Initial scans display songs in batches. Playback and position are not automatically resumed.
 
 ## Development
 
