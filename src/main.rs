@@ -1,6 +1,7 @@
 //! Windows entry: one GUI owner, one async scheduler and two blocking workers.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod diagnostics;
+mod tray_status;
 mod ui;
 use anyhow::{Context, Result};
 use shiyin_rs::{
@@ -298,7 +299,7 @@ fn run() -> Result<()> {
         std::fs::write(
             report,
             serde_json::to_vec_pretty(
-                &serde_json::json!({"passed":passed,"checks":["GUI render", "search", "play", "pause", "language", "playlists", "tray hide", "native tray restore", "next", "exit flush"]}),
+                &serde_json::json!({"passed":passed,"checks":["GUI render", "search", "play", "pause", "language", "playlists", "tray hide", "hidden tray song and pause status", "native tray restore", "next", "exit flush"]}),
             )?,
         )?;
         anyhow::ensure!(passed, "UI self-test failed");

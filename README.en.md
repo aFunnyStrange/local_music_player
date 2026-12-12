@@ -16,7 +16,7 @@ Extract the entire Windows bundle and run **Shiyin.exe**, keeping the adjacent `
 - All-music and custom playlists; shared favorites and names, membership in multiple playlists.
 - Play/pause/resume, previous/next, repeat all/one and shuffle; click or drag seeking and volume.
 - Changing filters preserves the captured playback queue; double-click or Enter builds a new queue from current results.
-- Chinese/English UI, remembered close behavior and tray playback controls. Ctrl+F searches; Space outside text fields toggles playback.
+- Chinese/English UI, remembered close behavior and tray playback controls. The tray tooltip and menu header show the current song, artist and playback state, including track changes while the window is hidden. Ctrl+F searches; Space outside text fields toggles playback.
 
 ## Settings and migration
 

@@ -20,7 +20,7 @@ use std::{
 use tokio::sync::{mpsc, watch};
 use tray_icon::{
     MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem},
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
 pub struct Desktop {
@@ -64,6 +64,8 @@ pub struct Desktop {
     hidden: bool,
     exiting: bool,
     tray: Option<TrayIcon>,
+    tray_header: Option<MenuItem>,
+    tray_status: Option<crate::tray_status::Status>,
     menu_items: Vec<MenuItem>,
     seek_value: f64,
     seek_track: Option<String>,
@@ -186,6 +188,8 @@ impl Desktop {
             hidden: false,
             exiting: false,
             tray: None,
+            tray_header: None,
+            tray_status: None,
             menu_items: vec![],
             seek_value: 0.0,
             seek_track: None,
@@ -425,6 +429,10 @@ impl Desktop {
             let icon =
                 tray_icon::Icon::from_rgba(image.as_raw().clone(), image.width(), image.height())?;
             let menu = Menu::new();
+            let header = MenuItem::new("", false, None);
+            menu.append(&header)?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            self.tray_header = Some(header);
             self.menu_items = ["Open", "Pause", "Previous", "Next", "Exit"]
                 .map(|s| MenuItem::new(s, true, None))
                 .into();
@@ -441,6 +449,16 @@ impl Desktop {
             );
         }
         self.tray.as_ref().unwrap().set_visible(true)?;
+        self.tray_status = None;
+        self.tray_status = Some(crate::tray_status::Status::start(
+            self.tray.as_ref().unwrap().clone(),
+            self.tray_header.as_ref().unwrap().clone(),
+            self.menu_items[1].clone(),
+            self.snapshot.clone(),
+            self.state.clone(),
+        )?);
+        let snap = self.snapshot.borrow().clone();
+        self.update_tray_labels(&snap);
         Ok(())
     }
     fn hide(&mut self, ctx: &egui::Context) {
@@ -526,6 +544,7 @@ impl Desktop {
         }));
     }
     fn restore(&mut self, ctx: &egui::Context) {
+        self.tray_status = None;
         self.hidden = false;
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
@@ -1323,8 +1342,14 @@ impl Desktop {
                 }
                 self.probe_step = 3;
                 let context = ctx.clone();
+                let commands = self.playback.clone();
                 self.runtime.spawn(async move {
+                    // Change tracks while the viewport is hidden. Only the native
+                    // GUI timer can update the menu in this interval.
+                    let _ = commands.send(Command::Skip(1)).await;
                     tokio::time::sleep(Duration::from_millis(400)).await;
+                    let _ = commands.send(Command::Toggle).await;
+                    tokio::time::sleep(Duration::from_millis(900)).await;
                     if !post_native_restore() {
                         context.send_viewport_cmd(ViewportCommand::Visible(true));
                     }
@@ -1332,8 +1357,14 @@ impl Desktop {
                 });
             }
             3 if !self.hidden && snapshot.paused => {
+                let expected = self.state.title(&self.tracks[self.visible[1]]);
+                if !self.tray_header.as_ref().is_some_and(|header| {
+                    header.text().starts_with("Paused") && header.text().contains(expected)
+                }) {
+                    self.exit(ctx);
+                    return;
+                }
                 self.command(Command::Toggle);
-                self.command(Command::Skip(1));
                 self.probe_step = 4;
             }
             4 if snapshot.active
